@@ -96,9 +96,20 @@ integration('rejects invalid IDs and oversized questions before calling the mode
   await expectError(await post({ ...turn(), sessionId: 'bad' }), 400)
   await expectError(await post({ ...turn(), requestId: 'bad' }), 400)
   await expectError(await post(turn('问'.repeat(2000))), 400, 413)
+  await expectError(await post(turn('问'.repeat(301))), 413)
+  await expectError(await post({ ...turn(), panel: 'missing' }), 400)
   assert.equal(calls.length, 0)
-  await expectAnswer(await post(turn()))
+  await expectAnswer(await post(turn('问'.repeat(300))))
   assert.equal((await rows()).length, 1)
+})
+
+integration('cannot navigate on negation or on a stale reference after a topic change', async t => {
+  const { post, calls } = await setup(t)
+  const session = randomUUID()
+  await expectAnswer(await post(turn('先不要打开 Echo', session)), 'echo')
+  await expectAnswer(await post(turn('你的实习经历呢？', session)))
+  await expectAnswer(await post(turn('打开那个项目', session)))
+  assert.ok(calls.every(call => !call.tools))
 })
 
 integration('streams and saves an answer, then supplies only the current session history', async t => {

@@ -92,9 +92,10 @@ export function createChatHandler({ pool, apiKey, knowledge, fetchImpl }: Config
             return
           }
           const { history, attempt } = reservation
-          const target = mentionsEcho(question) || panel === 'echo' ||
-            (panel !== 'other' && history.at(-1)?.project === 'echo')
           const wantsOpen = explicitNavigation(question)
+          const followUp = wantsOpen || /这个|那个|它|项目|核对|原话|上线|负责|分工|贡献|数据/.test(question)
+          const target = mentionsEcho(question) || panel === 'echo' ||
+            (followUp && panel !== 'other' && history.at(-1)?.project === 'echo')
           let text = '', navigate = false, saving = false
           try {
             for await (const event of streamDeepSeek({
