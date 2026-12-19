@@ -6,12 +6,10 @@
 <title>Eamon — AI 产品</title>
 <meta name="description" content="Eamon 的个人作品集，收录 AI 产品原型、交互设计与网站动效。">
 <link rel="icon" href="data:,">
-<!-- 入场动画等首屏图片和字体就绪后才开始，提前请求，不必等解析完下面的内联样式 -->
+<!-- 入场动画要等首屏图片加载完才开始，提前请求，不必等解析完下面的内联样式。
+     字体不预加载：双击打开 HTML（file://）时，带 crossorigin 的字体预加载会被浏览器拦截并报错。 -->
 <link rel="preload" href="media/home/cut.webp" as="image" fetchpriority="high">
 <link rel="preload" href="media/home/plate.webp" as="image" fetchpriority="high">
-<link rel="preload" href="media/site/geist.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="media/site/newsreader.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="media/site/newsreader-italic.woff2" as="font" type="font/woff2" crossorigin>
 <script defer src="media/vendor/three.min.js"></script>
 <script defer src="media/vendor/gsap.min.js"></script>
 <style>
