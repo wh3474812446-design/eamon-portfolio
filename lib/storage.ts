@@ -21,10 +21,11 @@ export class ChatError extends Error {
 export type Identity = { session: string, id: string }
 type Turn = Identity & { question: string, panel: string, source: string }
 type Stored = {
-  question: string, panel: string, answer: string, project: 'echo' | null,
-  status: 'writing' | 'done' | 'interrupted' | 'navigating'
+  question: string, panel: string, answer: string,
+  status: 'writing' | 'done' | 'interrupted'
 }
 
+// project 列和 navigating 状态是旧版站内导览留下的。为兼容线上已有的数据表，建表语句保持原样，新代码不再写入它们。
 const schema = `
 CREATE TABLE IF NOT EXISTS eamon_turns (
   session_id text NOT NULL, request_id uuid NOT NULL, panel text NOT NULL,
@@ -97,7 +98,7 @@ export function storage(pool: Pool) {
           throw new ChatError(409, '请求编号重复，请重新提问。')
         if (prior.status === 'writing' && !prior.stale)
           throw new ChatError(409, '这条问题还在回答中，请稍后重试。')
-        if (prior.status === 'done' || prior.status === 'navigating')
+        if (prior.status === 'done')
           return { replay: prior } as const
       }
       await reserve(db, turn)
@@ -107,33 +108,19 @@ export function storage(pool: Pool) {
         ON CONFLICT (session_id,request_id) DO UPDATE
         SET status='writing', answer='', project=NULL, updated_at=now(), attempt=t.attempt+1
         RETURNING attempt`, [session, id, question, panel])
-      const { rows } = await db.query<Stored>(`
-        SELECT question, answer, project FROM eamon_turns
+      const { rows } = await db.query<Pick<Stored, 'question' | 'answer'>>(`
+        SELECT question, answer FROM eamon_turns
         WHERE session_id=$1 AND status='done' ORDER BY created_at DESC LIMIT 6`, [session])
       return { attempt: current.attempt, history: rows.reverse() } as const
     })
   }
 
-  async function finish(key: Identity, attempt: number, status: Exclude<Stored['status'],'writing'>,
-                        answer: string, project: 'echo' | null) {
+  async function finish(key: Identity, attempt: number, status: Exclude<Stored['status'],'writing'>, answer: string) {
     const result = await pool.query(`
-      UPDATE eamon_turns SET status=$4,answer=$5,project=$6,updated_at=now()
+      UPDATE eamon_turns SET status=$4,answer=$5,updated_at=now()
       WHERE session_id=$1 AND request_id=$2 AND attempt=$3 AND status='writing'`,
-      [key.session, key.id, attempt, status, answer, project])
+      [key.session, key.id, attempt, status, answer])
     if (result.rowCount !== 1) throw new Error('Turn could not be finalized')
   }
-
-  async function acknowledge(key: Identity, text: string) {
-    await init()
-    const args = [key.session, key.id]
-    const updated = await pool.query(`UPDATE eamon_turns SET status='done',answer=$3,updated_at=now()
-      WHERE session_id=$1 AND request_id=$2 AND status='navigating' AND project='echo'
-      RETURNING answer`, [...args, text])
-    if (updated.rowCount) return text
-    const { rows } = await pool.query(`SELECT answer FROM eamon_turns
-      WHERE session_id=$1 AND request_id=$2 AND status='done' AND project='echo'`, args)
-    if (!rows.length) throw new ChatError(409, '没有待确认的导览。')
-    return rows[0].answer as string
-  }
-  return { begin, finish, acknowledge }
+  return { begin, finish }
 }

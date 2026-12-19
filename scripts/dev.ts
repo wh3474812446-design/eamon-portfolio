@@ -1,16 +1,78 @@
-import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { open } from 'node:fs/promises'
+import { extname } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { POST } from '../api/chat.js'
 
-// Only serve the public page and the chat function, never the project directory.
+// Only the page and its public media directories are available over HTTP.
+const mediaPath = /^\/media\/(?:assistant|home|project08|site|vendor)\/[a-z0-9][a-z0-9.-]*\.(?:css|jpg|js|mp4|png|svg|webp|woff2)$/
+const types: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.mp4': 'video/mp4', '.webp': 'image/webp',
+  '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+  '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+}
+
+function byteRange(header: string, size: number) {
+  const parts = /^bytes=(\d*)-(\d*)$/i.exec(header)
+  if (!parts || (!parts[1] && !parts[2])) return null
+  const start = parts[1] ? Number(parts[1]) : Math.max(0, size - Number(parts[2]))
+  const end = parts[1] && parts[2] ? Math.min(Number(parts[2]), size - 1) : size - 1
+  return start <= end ? { start, end } : null
+}
+
+async function serveFile(req: IncomingMessage, res: ServerResponse, path: string) {
+  let file
+  try {
+    file = await open(path, 'r')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    res.writeHead(404).end()
+    return
+  }
+  try {
+    const { size, mtimeMs } = await file.stat()
+    const tag = `W/"${size}-${mtimeMs}"`
+    res.setHeader('ETag', tag)
+    res.setHeader('Cache-Control', 'no-cache')
+    if (req.headers['if-none-match'] === tag) {
+      res.writeHead(304).end()
+      return
+    }
+    const range = req.headers.range
+    const span = range === undefined ? { start: 0, end: size - 1 } : byteRange(range, size)
+    res.setHeader('Accept-Ranges', 'bytes')
+    if (!span) {
+      res.writeHead(416, { 'Content-Range': 'bytes */' + size }).end()
+      return
+    }
+    const { start, end } = span
+    if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
+    res.writeHead(range ? 206 : 200, {
+      'Content-Type': types[extname(path)],
+      'Content-Length': end - start + 1,
+    })
+    if (req.method === 'HEAD' || !size) {
+      res.end()
+      return
+    }
+    await pipeline(file.createReadStream(span), res)
+  } catch (error) {
+    // A seek can cancel an in-flight request before the next range starts.
+    const code = (error as NodeJS.ErrnoException).code
+    if (!res.destroyed || (code !== 'ERR_STREAM_PREMATURE_CLOSE' && code !== 'ECONNRESET')) throw error
+  } finally {
+    await file.close()
+  }
+}
+
 const port = Number(process.env.PORT || 3000)
 const origin = 'http://127.0.0.1:' + port
 createServer(async (req, res) => {
   try {
-    if (req.method === 'GET' && ['/', '/index.html'].includes(req.url?.split('?')[0] || '')) {
-      const page = await readFile('作品集-正式版.html')
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page)
-      return
+    const path = req.url?.split('?')[0] || ''
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      if (mediaPath.test(path)) return await serveFile(req, res, path.slice(1))
+      if (path === '/' || path === '/index.html') return await serveFile(req, res, 'laptop-portfolio.html')
     }
     if (req.url !== '/api/chat' || req.method !== 'POST') {
       res.writeHead(404).end()

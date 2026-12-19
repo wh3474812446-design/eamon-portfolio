@@ -12,13 +12,9 @@ const frame = (delta: object, finish_reason: string | null = null) =>
 const end = 'data: [DONE]\n\n'
 const answer = '我是 Eamon。'
 const textStream = frame({ content: '我是 ' }) + frame({ content: 'Eamon。' }) + frame({}, 'stop') + end
-const navigationStream = frame({ tool_calls: [{
-  index: 0, id: 'call_1', type: 'function',
-  function: { name: 'open_project', arguments: '{"projectId":"echo"}' },
-}] }) + frame({}, 'tool_calls') + end
 
 function turn(question = '你是谁？', sessionId = randomUUID()) {
-  return { sessionId, requestId: randomUUID(), question, panel: 'gallery' }
+  return { sessionId, requestId: randomUUID(), question, panel: 'home' }
 }
 
 type ModelRequest = { messages: { role: string; content: string }[]; tools?: unknown[] }
@@ -77,9 +73,9 @@ async function events(response: Response) {
   })
 }
 
-async function expectAnswer(response: Response, project: 'echo' | null = null) {
+async function expectAnswer(response: Response) {
   const stream = await events(response)
-  assert.deepEqual(stream.pop(), { type: 'done', project })
+  assert.deepEqual(stream.pop(), { type: 'done' })
   for (const event of stream) assert.equal(event.type, 'delta')
   assert.equal(stream.map(event => event.text).join(''), answer)
 }
@@ -98,17 +94,26 @@ integration('rejects invalid IDs and oversized questions before calling the mode
   await expectError(await post(turn('问'.repeat(2000))), 400, 413)
   await expectError(await post(turn('问'.repeat(301))), 413)
   await expectError(await post({ ...turn(), panel: 'missing' }), 400)
+  await expectError(await post({ ...turn(), panel: ['home'] }), 400)
+  // 站内导览已经移除：旧页面发来的 Echo 面板或导航回执一律当作无效请求。
+  await expectError(await post({ ...turn(), panel: 'echo' }), 400)
+  // 旧版作品集的画廊和模板卡片页面已经不存在。
+  await expectError(await post({ ...turn(), panel: 'gallery' }), 400)
+  await expectError(await post({ ...turn(), panel: 'other' }), 400)
+  const { sessionId, requestId } = turn()
+  await expectError(await post({ sessionId, requestId, navigationResult: 'opened' }), 400)
+  await expectError(await post({ ...turn(), navigationResult: 'opened' }), 400)
   assert.equal(calls.length, 0)
   await expectAnswer(await post(turn('问'.repeat(300))))
   assert.equal((await rows()).length, 1)
 })
 
-integration('cannot navigate on negation or on a stale reference after a topic change', async t => {
+integration('never offers tools, even when the visitor asks to open a project', async t => {
   const { post, calls } = await setup(t)
   const session = randomUUID()
-  await expectAnswer(await post(turn('先不要打开 Echo', session)), 'echo')
-  await expectAnswer(await post(turn('你的实习经历呢？', session)))
+  await expectAnswer(await post(turn('打开蜂鸟', session)))
   await expectAnswer(await post(turn('打开那个项目', session)))
+  assert.equal(calls.length, 2)
   assert.ok(calls.every(call => !call.tools))
 })
 
@@ -120,9 +125,9 @@ integration('streams and saves an answer, then supplies only the current session
     session_id: createHash('sha256').update(first.sessionId).digest('hex'), request_id: first.requestId, question: first.question, answer, status: 'done',
   }])
   const outsider = turn('你喜欢什么？')
-  const followup = turn('可以介绍一下 Echo 吗？', first.sessionId)
+  const followup = turn('可以介绍一下蜂鸟吗？', first.sessionId)
   await expectAnswer(await post(outsider))
-  await expectAnswer(await post(followup), 'echo')
+  await expectAnswer(await post(followup))
   assert.equal(calls.length, 3)
   assert.deepEqual(calls[1].messages.slice(1), [{ role: 'user', content: outsider.question }])
   assert.deepEqual(calls[2].messages.slice(1), [
@@ -130,31 +135,6 @@ integration('streams and saves an answer, then supplies only the current session
     { role: 'user', content: followup.question },
   ])
   assert.equal(calls[2].tools, undefined)
-})
-
-integration('waits for a navigation receipt and applies it just once per request', async t => {
-  const { post, calls, rows } = await setup(t, () => navigationStream)
-  for (const [index, navigationResult] of ['opened', 'busy', 'failed', 'changed'].entries()) {
-    const input = turn('打开 Echo')
-    const { sessionId, requestId } = input
-    assert.deepEqual(await events(await post(input, index + 1)), [{ type: 'navigate', project: 'echo' }])
-    const saved = async () => (await rows()).find(row => row.request_id === requestId)
-    assert.equal((await saved()).status, 'navigating')
-    const receipt = { sessionId, requestId, navigationResult }
-    const response = await post(receipt, index + 1)
-    assert.equal(response.status, 200)
-    const result = await response.json()
-    assert.equal(result.project, 'echo')
-    assert.match(result.text, /\p{Script=Han}/u)
-    const duplicate = await post(receipt, index + 1)
-    assert.equal(duplicate.status, 200)
-    assert.deepEqual(await duplicate.json(), result)
-    assert.deepEqual(await saved(), {
-      session_id: createHash('sha256').update(sessionId).digest('hex'), request_id: requestId, question: input.question, answer: result.text, status: 'done',
-    })
-  }
-  assert.equal(calls.length, 4)
-  assert.equal((await rows()).length, 4)
 })
 
 integration('retries a truncated stream under the same ID without remembering its partial text', async t => {

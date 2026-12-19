@@ -6,7 +6,7 @@ async function setup(apiKey: string, url: string) {
   const docs = await Promise.all(['profile','internship','projects','opinions'].map(
     name => readFile('knowledge/' + name + '.md', 'utf8')))
   const knowledge = docs.join('\n\n').trim()
-  if (knowledge.length > 12000) throw new Error('Knowledge size limit exceeded')
+  if (knowledge.length > 20000) throw new Error('Knowledge size limit exceeded')
   return createChatHandler({ apiKey, pool: connect(url), knowledge })
 }
 
