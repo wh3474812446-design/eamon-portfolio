@@ -14,7 +14,7 @@
     project: ['介绍蜂鸟', '介绍静食', '介绍 Tide', '介绍小剪', '介绍天地缓缓', '介绍零号群岛', '介绍小间', '介绍 Vibe Coding 小技巧'],
     about: ['你怎么做产品？', '有哪些作品？'],
   }
-  // 打开详情时，按页面上显示的标题换成更具体的问题。问题里写明项目名，服务端只知道当前章节。
+  // 按项目详情或书架上选中的封面推荐问题。服务端只知道当前章节。
   const DETAIL_PROMPTS = {
     '蜂鸟 Hummingbird': ['蜂鸟的产品路线图', '蜂鸟的记忆怎么工作？'],
     '静食': ['静食怎么测拍照记餐？', '小满怎么避免误拦？'],
@@ -24,8 +24,8 @@
     '零号群岛': ['零号群岛怎么玩？', '零号群岛能接哪些 Agent？'],
     '小间': ['小间是为谁做的？', '小间怎么核对饰品细节？'],
     'Vibe Coding 小技巧': ['Vibe Coding 短片怎么做动画？', '口播和字幕怎么对齐？'],
-    'Wellcee 唯心所寓': ['小Cee 解决什么问题？', '小Cee 的评测怎么做？'],
-    '昆仑万维': ['五维评分是怎么评的？', '错例修复率怎么提升的？'],
+    'Wellcee': ['小Cee 解决什么问题？', '小Cee 的评测怎么做？'],
+    'SkyReels': ['五维评分是怎么评的？', '错例修复率怎么提升的？'],
     'CreatiBI': ['商品复刻怎么设计的？', '为什么把复刻放到首页？'],
     'README': ['你怎么做产品？', '为什么做 AI 产品？'],
   }
@@ -100,11 +100,13 @@
     function readContext() {
       if (shade?.style.visibility === 'visible') {
         const kicker = document.getElementById('pd-kicker')?.textContent || ''
-        const p = kicker.startsWith('实习经历') ? 'intern' : kicker.startsWith('个人项目') ? 'project' : kicker.startsWith('关于我') ? 'about' : ''
+        const p = kicker.startsWith('个人项目') ? 'project' : kicker.startsWith('关于我') ? 'about' : ''
         if (p) return [p, p === 'about' ? 'README' : (document.getElementById('pd-name')?.textContent || '').trim()]
       }
       if (!document.body.classList.contains('is-case')) return ['home', '']
-      return [PANEL_OF_VIEW[document.querySelector('#display .view.show')?.id] || 'home', '']
+      const view = document.querySelector('#display .view.show')
+      const current = PANEL_OF_VIEW[view?.id] || 'home'
+      return [current, current === 'intern' ? view.querySelector('.selected .caption b')?.textContent || '' : '']
     }
     function update() {
       const [p, d] = readContext()
@@ -151,6 +153,7 @@
         observer = new MutationObserver(schedule)
         observer.observe(document.body, { attributes: true, attributeFilter: ['class'] })
         for (const view of document.querySelectorAll('#display .view')) observer.observe(view, { attributes: true, attributeFilter: ['class'] })
+        for (const book of document.querySelectorAll('#view-internships .volume')) observer.observe(book, { attributes: true, attributeFilter: ['class'] })
         if (shade) observer.observe(shade, { attributes: true, attributeFilter: ['style'] })
       } else {
         observer?.disconnect()
