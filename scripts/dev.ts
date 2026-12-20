@@ -71,7 +71,7 @@ createServer(async (req, res) => {
   try {
     const path = req.url?.split('?')[0] || ''
     if (req.method === 'GET' || req.method === 'HEAD') {
-      if (mediaPath.test(path)) return await serveFile(req, res, path.slice(1))
+      if (path === '/media/site/wellcee.html' || path === '/media/site/hummingbird.html' || mediaPath.test(path)) return await serveFile(req, res, path.slice(1))
       if (path === '/' || path === '/index.html') return await serveFile(req, res, 'laptop-portfolio.html')
     }
     if (req.url !== '/api/chat' || req.method !== 'POST') {
